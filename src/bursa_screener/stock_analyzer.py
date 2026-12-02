@@ -501,39 +501,59 @@ def _generate_trading_signals(analysis: StockAnalysis) -> dict:
     target_upside = ((target_price - current_price) / current_price) * 100
     
     # ── ACTION RECOMMENDATION ─────────────────────────────────────────────────
-    # Clear buy/hold/sell with reasoning
-    fund_score_pct = f.total / f.max_score * 100
-    tech_score_pct = t.total / 25 * 100
+    # Aligned with classification system for consistency
+    # Classification thresholds: READY TO BUY (fund≥52, tech≥18), EARLY RE-RATING (fund≥52, tech 12-17)
     
-    # Decision matrix
-    if trend_score >= 3 and fund_score_pct >= 60 and tech_score_pct >= 60:
+    fund_score = f.total
+    tech_score = t.total
+    
+    # Use same thresholds as classification system
+    FUND_READY = 52      # Strong fundamentals threshold
+    FUND_WATCHLIST = 40  # Minimum acceptable
+    TECH_UPTREND = 18    # Confirmed uptrend
+    TECH_EARLY = 12      # Early signs of re-rating
+    
+    # Decision matrix aligned with classification
+    if fund_score >= FUND_READY and tech_score >= TECH_UPTREND and trend_score >= 3:
+        # READY TO BUY + Strong trend = BUY NOW
         action = "BUY NOW"
         action_emoji = "🟢"
-        action_reason = "Strong uptrend with solid fundamentals - good entry point"
-    elif trend_score >= 3 and (fund_score_pct >= 50 or tech_score_pct >= 55):
+        action_reason = "Strong fundamentals + confirmed uptrend - good entry point"
+    elif fund_score >= FUND_READY and tech_score >= TECH_UPTREND:
+        # READY TO BUY but trend not strong = BUY ON PULLBACK
         action = "BUY ON PULLBACK"
         action_emoji = "🟢"
-        action_reason = "Uptrend intact - wait for minor pullback for better entry"
-    elif trend_score >= 0 and fund_score_pct >= 65:
+        action_reason = "Ready to buy - wait for minor pullback for better risk/reward"
+    elif fund_score >= FUND_READY and tech_score >= TECH_EARLY:
+        # EARLY RE-RATING = ACCUMULATE
         action = "ACCUMULATE"
         action_emoji = "🟡"
-        action_reason = "Good fundamentals, neutral technicals - build position gradually"
-    elif trend_score >= 0 and fund_score_pct >= 50:
-        action = "HOLD"
-        action_emoji = "🟡"
-        action_reason = "No clear signal - maintain existing position, don't add"
-    elif trend_score < 0 and fund_score_pct >= 60:
+        action_reason = "Early re-rating phase - build position gradually on dips"
+    elif fund_score >= FUND_READY and tech_score < TECH_EARLY:
+        # Good fundamentals but weak technicals = WAIT
         action = "WAIT"
         action_emoji = "🟡"
-        action_reason = "Downtrend but fundamentals OK - wait for trend reversal"
+        action_reason = "Strong fundamentals but technicals weak - wait for trend confirmation"
+    elif fund_score >= FUND_WATCHLIST and trend_score >= 3:
+        # WATCHLIST with good trend = SPECULATIVE BUY
+        action = "SPECULATIVE BUY"
+        action_emoji = "🟡"
+        action_reason = "Moderate fundamentals but good momentum - higher risk entry"
+    elif fund_score >= FUND_WATCHLIST:
+        # WATCHLIST = HOLD/MONITOR
+        action = "HOLD"
+        action_emoji = "🟡"
+        action_reason = "On watchlist - monitor for fundamental or technical improvement"
     elif trend_score < -3:
+        # Strong downtrend = SELL
         action = "SELL/AVOID"
         action_emoji = "🔴"
-        action_reason = "Strong downtrend - reduce position or stay away"
+        action_reason = "Strong downtrend - reduce exposure or stay away"
     else:
+        # REJECT territory
         action = "AVOID"
         action_emoji = "🔴"
-        action_reason = "Weak technicals and/or fundamentals - look elsewhere"
+        action_reason = "Weak fundamentals - look for better opportunities"
     
     return {
         # Trend analysis
