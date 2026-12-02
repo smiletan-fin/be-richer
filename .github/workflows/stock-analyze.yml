@@ -103,6 +103,34 @@ jobs:
               weaknesses = ', '.join(summary.get('weaknesses', [])[:3]) or 'None identified'
               f.write(f"strengths={strengths}\n")
               f.write(f"weaknesses={weaknesses}\n")
+              
+              # NEW: Trading signals
+              ts = data.get('trading_signals', {}) or summary.get('trading_signals', {})
+              f.write(f"trend={ts.get('trend', 'N/A')}\n")
+              f.write(f"trend_emoji={ts.get('trend_emoji', '')}\n")
+              f.write(f"volume_signal={ts.get('volume_signal', 'N/A')}\n")
+              f.write(f"volume_emoji={ts.get('volume_emoji', '')}\n")
+              f.write(f"action={ts.get('action', 'N/A')}\n")
+              f.write(f"action_emoji={ts.get('action_emoji', '')}\n")
+              f.write(f"action_reason={ts.get('action_reason', 'N/A')}\n")
+              f.write(f"current_price={ts.get('current_price', 'N/A')}\n")
+              f.write(f"suggested_entry={ts.get('suggested_entry', 'N/A')}\n")
+              f.write(f"entry_strategy={ts.get('entry_strategy', 'N/A')}\n")
+              f.write(f"stop_loss={ts.get('stop_loss', 'N/A')}\n")
+              f.write(f"stop_loss_pct={ts.get('stop_loss_pct', 'N/A')}\n")
+              f.write(f"target_price={ts.get('target_price', 'N/A')}\n")
+              f.write(f"target_upside_pct={ts.get('target_upside_pct', 'N/A')}\n")
+              f.write(f"volume_ratio={ts.get('volume_ratio', 'N/A')}\n")
+              f.write(f"week_return={ts.get('week_return', 'N/A')}\n")
+              f.write(f"month_return={ts.get('month_return', 'N/A')}\n")
+              f.write(f"rsi={ts.get('rsi', 'N/A')}\n")
+              
+              # Support/Resistance levels
+              support = ts.get('support_levels', {})
+              resistance = ts.get('resistance_levels', {})
+              f.write(f"support_20ma={support.get('support_1_20ma', 'N/A')}\n")
+              f.write(f"support_50ma={support.get('support_2_50ma', 'N/A')}\n")
+              f.write(f"resistance_52wk={resistance.get('resistance_2_52wk_high', 'N/A')}\n")
           
           print("Summary extracted successfully")
           EOF
@@ -131,7 +159,48 @@ jobs:
           
           ---
           
-          ## 🎯 Executive Summary
+          ## 🎯 ACTIONABLE TRADING SIGNAL
+          
+          | Signal | Status |
+          |--------|--------|
+          | **${{ steps.summary.outputs.action_emoji }} ACTION** | **${{ steps.summary.outputs.action }}** |
+          | **${{ steps.summary.outputs.trend_emoji }} TREND** | **${{ steps.summary.outputs.trend }}** |
+          | **${{ steps.summary.outputs.volume_emoji }} VOLUME** | **${{ steps.summary.outputs.volume_signal }}** |
+          
+          > **${{ steps.summary.outputs.action_reason }}**
+          
+          ---
+          
+          ## 💰 Entry & Exit Strategy
+          
+          | Level | Price | Note |
+          |-------|-------|------|
+          | 📍 **Current Price** | RM ${{ steps.summary.outputs.current_price }} | - |
+          | ✅ **Suggested Entry** | RM ${{ steps.summary.outputs.suggested_entry }} | ${{ steps.summary.outputs.entry_strategy }} |
+          | 🛑 **Stop Loss** | RM ${{ steps.summary.outputs.stop_loss }} | -${{ steps.summary.outputs.stop_loss_pct }}% from current |
+          | 🎯 **Target Price** | RM ${{ steps.summary.outputs.target_price }} | +${{ steps.summary.outputs.target_upside_pct }}% upside |
+          
+          ### Support & Resistance Levels
+          | Level | Price |
+          |-------|-------|
+          | Support 1 (20MA) | RM ${{ steps.summary.outputs.support_20ma }} |
+          | Support 2 (50MA) | RM ${{ steps.summary.outputs.support_50ma }} |
+          | Resistance (52wk High) | RM ${{ steps.summary.outputs.resistance_52wk }} |
+          
+          ---
+          
+          ## 📈 Technical Snapshot
+          
+          | Metric | Value |
+          |--------|-------|
+          | Volume Ratio | ${{ steps.summary.outputs.volume_ratio }}x average |
+          | Weekly Return | ${{ steps.summary.outputs.week_return }}% |
+          | Monthly Return | ${{ steps.summary.outputs.month_return }}% |
+          | RSI | ${{ steps.summary.outputs.rsi }} |
+          
+          ---
+          
+          ## 📋 Executive Summary
           
           | Metric | Value |
           |--------|-------|
@@ -162,30 +231,15 @@ jobs:
           
           ## 💡 Next Steps
           
-          1. **Download the artifacts** from the section below
-          2. **Open the HTML report** (`*_report.html`) in your browser for the full analysis
-          3. **Copy the AI prompt** (`*_ai_prompt.txt`) to ChatGPT/Claude for deeper insights
-          4. **Research recent news** about ${{ steps.summary.outputs.ticker }}
-          5. **Compare with peers** in the same sector
+          1. **Review the ACTION signal** above - it tells you whether to BUY, HOLD, or AVOID
+          2. **Check the entry strategy** - wait for suggested entry price if applicable
+          3. **Set your stop loss** at the recommended level
+          4. **Download the HTML report** for detailed analysis
+          5. **Copy the AI prompt** to ChatGPT/Claude for deeper insights
           
           ---
           
-          ## 🤖 AI Prompt Preview
-          
-          The AI prompt file contains a comprehensive data package for use with any AI assistant.
-          It includes:
-          - All fundamental metrics with interpretations
-          - Technical indicators and trend analysis
-          - KLSE quarterly data (for Malaysian stocks)
-          - Institutional and insider activity
-          - Structured analysis framework with 10 sections
-          - Specific output format requirements
-          
-          **To use:** Copy the contents of `*_ai_prompt.txt` and paste into ChatGPT, Claude, Gemini, or any AI assistant.
-          
-          ---
-          
-          ⚠️ *Disclaimer: This is an automated analysis tool. Always do your own research before making investment decisions.*
+          ⚠️ *Disclaimer: This is an automated analysis tool. Always do your own research before making investment decisions. The suggested entry/stop-loss/target are algorithmic suggestions, not financial advice.*
           EOF
 
       - name: Display Analysis Summary

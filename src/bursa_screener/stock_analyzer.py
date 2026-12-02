@@ -313,6 +313,11 @@ def _generate_summary(analysis: StockAnalysis) -> dict:
         if f.score_insider_trading < 0:
             weaknesses.append("Insider selling detected")
     
+    # ═══════════════════════════════════════════════════════════════════════════
+    # ACTIONABLE TRADING SIGNALS
+    # ═══════════════════════════════════════════════════════════════════════════
+    trading_signals = _generate_trading_signals(analysis)
+    
     return {
         "recommendation": analysis.recommendation,
         "classification": analysis.classification,
@@ -323,6 +328,258 @@ def _generate_summary(analysis: StockAnalysis) -> dict:
         "weaknesses": weaknesses,
         "risk_level": _assess_risk(analysis),
         "conviction": _assess_conviction(analysis),
+        # New actionable trading signals
+        "trading_signals": trading_signals,
+    }
+
+
+def _generate_trading_signals(analysis: StockAnalysis) -> dict:
+    """
+    Generate actionable trading signals including:
+    - Current trend (uptrend/downtrend)
+    - Volume analysis (buy/sell pressure)
+    - Suggested entry price
+    - Clear action recommendation
+    """
+    t = analysis.tech_score
+    f = analysis.fund_score
+    
+    # ── TREND DETERMINATION ───────────────────────────────────────────────────
+    # Based on MA alignment, price position, and momentum
+    trend_score = 0
+    trend_reasons = []
+    
+    # MA alignment (most important for trend)
+    if t.price > t.ma20 > 0:
+        trend_score += 2
+        trend_reasons.append("Price above 20MA")
+    elif t.ma20 > 0 and t.price < t.ma20:
+        trend_score -= 2
+        trend_reasons.append("Price below 20MA")
+    
+    if t.price > t.ma50 > 0:
+        trend_score += 2
+        trend_reasons.append("Price above 50MA")
+    elif t.ma50 > 0 and t.price < t.ma50:
+        trend_score -= 2
+        trend_reasons.append("Price below 50MA")
+    
+    if t.price > t.ma200 > 0:
+        trend_score += 2
+        trend_reasons.append("Price above 200MA")
+    elif t.ma200 > 0 and t.price < t.ma200:
+        trend_score -= 2
+        trend_reasons.append("Price below 200MA")
+    
+    # MA stacking (bullish = 20 > 50 > 200)
+    if t.ma20 > t.ma50 > t.ma200 > 0:
+        trend_score += 2
+        trend_reasons.append("Bullish MA stacking (20>50>200)")
+    elif t.ma200 > t.ma50 > t.ma20 > 0:
+        trend_score -= 2
+        trend_reasons.append("Bearish MA stacking (200>50>20)")
+    
+    # Momentum indicators
+    if t.macd_val > t.macd_signal:
+        trend_score += 1
+        trend_reasons.append("MACD bullish")
+    else:
+        trend_score -= 1
+        trend_reasons.append("MACD bearish")
+    
+    if t.rsi_val > 50:
+        trend_score += 1
+        trend_reasons.append(f"RSI bullish ({t.rsi_val:.0f})")
+    elif t.rsi_val < 50 and t.rsi_val > 0:
+        trend_score -= 1
+        trend_reasons.append(f"RSI bearish ({t.rsi_val:.0f})")
+    
+    # Recent returns
+    if t.week_return > 0:
+        trend_score += 1
+    else:
+        trend_score -= 1
+    
+    if t.month_return > 0:
+        trend_score += 1
+    else:
+        trend_score -= 1
+    
+    # Determine trend status
+    if trend_score >= 6:
+        trend = "STRONG UPTREND"
+        trend_emoji = "🟢📈"
+    elif trend_score >= 3:
+        trend = "UPTREND"
+        trend_emoji = "🟢"
+    elif trend_score >= 0:
+        trend = "NEUTRAL/CONSOLIDATING"
+        trend_emoji = "🟡"
+    elif trend_score >= -3:
+        trend = "DOWNTREND"
+        trend_emoji = "🔴"
+    else:
+        trend = "STRONG DOWNTREND"
+        trend_emoji = "🔴📉"
+    
+    # ── VOLUME ANALYSIS ───────────────────────────────────────────────────────
+    # Determine buy/sell pressure from volume and price action
+    volume_ratio = t.volume_ratio
+    week_return = t.week_return
+    
+    # Volume interpretation
+    if volume_ratio >= 1.5 and week_return > 0:
+        volume_signal = "STRONG BUYING"
+        volume_emoji = "🟢"
+        volume_description = f"Volume {volume_ratio:.1f}x average with price rising - accumulation"
+    elif volume_ratio >= 1.2 and week_return > 0:
+        volume_signal = "BUYING PRESSURE"
+        volume_emoji = "🟢"
+        volume_description = f"Above average volume ({volume_ratio:.1f}x) supporting uptrend"
+    elif volume_ratio >= 1.5 and week_return < 0:
+        volume_signal = "STRONG SELLING"
+        volume_emoji = "🔴"
+        volume_description = f"Volume {volume_ratio:.1f}x average with price falling - distribution"
+    elif volume_ratio >= 1.2 and week_return < 0:
+        volume_signal = "SELLING PRESSURE"
+        volume_emoji = "🔴"
+        volume_description = f"Above average volume ({volume_ratio:.1f}x) on decline"
+    elif volume_ratio < 0.7:
+        volume_signal = "LOW VOLUME"
+        volume_emoji = "⚪"
+        volume_description = f"Low volume ({volume_ratio:.1f}x avg) - wait for confirmation"
+    else:
+        volume_signal = "NEUTRAL"
+        volume_emoji = "🟡"
+        volume_description = f"Average volume ({volume_ratio:.1f}x) - no strong signal"
+    
+    # ── SUGGESTED ENTRY PRICE ─────────────────────────────────────────────────
+    # Calculate entry price based on support levels and risk/reward
+    current_price = t.price
+    
+    # Support levels (potential entry points)
+    support_1 = t.ma20 if t.ma20 > 0 else current_price * 0.97
+    support_2 = t.ma50 if t.ma50 > 0 else current_price * 0.95
+    support_3 = t.ma200 if t.ma200 > 0 else current_price * 0.90
+    
+    # Resistance levels
+    resistance_1 = current_price * 1.05  # 5% above
+    if t.pct_from_52wk_high > 0:
+        # Calculate 52-week high from percentage
+        high_52wk = current_price / (1 - t.pct_from_52wk_high / 100)
+        resistance_2 = high_52wk
+    else:
+        resistance_2 = current_price * 1.10
+    
+    # Determine suggested entry based on trend
+    if trend_score >= 3:  # Uptrend - can enter now or on pullback
+        entry_now = current_price
+        entry_better = max(support_1, current_price * 0.97)  # 20MA or 3% pullback
+        entry_strategy = "BUY on dips to 20MA or current level"
+    elif trend_score >= 0:  # Neutral - wait for breakout or support
+        entry_now = None
+        entry_better = support_1  # Wait for 20MA test
+        entry_strategy = "WAIT for breakout above resistance or test of 20MA support"
+    else:  # Downtrend - avoid or wait for reversal
+        entry_now = None
+        entry_better = support_2  # Only consider at major support
+        entry_strategy = "AVOID until trend reversal confirmed"
+    
+    # Stop loss suggestion (based on support)
+    stop_loss = min(support_2, current_price * 0.92)  # 50MA or 8% below
+    stop_loss_pct = ((current_price - stop_loss) / current_price) * 100
+    
+    # Target price (based on fundamentals and technicals)
+    if f.analyst_target and f.analyst_target > current_price:
+        target_price = f.analyst_target
+        target_source = "analyst consensus"
+    else:
+        # Use risk/reward ratio of 2:1
+        target_price = current_price + (current_price - stop_loss) * 2
+        target_source = "2:1 risk/reward"
+    
+    target_upside = ((target_price - current_price) / current_price) * 100
+    
+    # ── ACTION RECOMMENDATION ─────────────────────────────────────────────────
+    # Clear buy/hold/sell with reasoning
+    fund_score_pct = f.total / f.max_score * 100
+    tech_score_pct = t.total / 25 * 100
+    
+    # Decision matrix
+    if trend_score >= 3 and fund_score_pct >= 60 and tech_score_pct >= 60:
+        action = "BUY NOW"
+        action_emoji = "🟢"
+        action_reason = "Strong uptrend with solid fundamentals - good entry point"
+    elif trend_score >= 3 and (fund_score_pct >= 50 or tech_score_pct >= 55):
+        action = "BUY ON PULLBACK"
+        action_emoji = "🟢"
+        action_reason = "Uptrend intact - wait for minor pullback for better entry"
+    elif trend_score >= 0 and fund_score_pct >= 65:
+        action = "ACCUMULATE"
+        action_emoji = "🟡"
+        action_reason = "Good fundamentals, neutral technicals - build position gradually"
+    elif trend_score >= 0 and fund_score_pct >= 50:
+        action = "HOLD"
+        action_emoji = "🟡"
+        action_reason = "No clear signal - maintain existing position, don't add"
+    elif trend_score < 0 and fund_score_pct >= 60:
+        action = "WAIT"
+        action_emoji = "🟡"
+        action_reason = "Downtrend but fundamentals OK - wait for trend reversal"
+    elif trend_score < -3:
+        action = "SELL/AVOID"
+        action_emoji = "🔴"
+        action_reason = "Strong downtrend - reduce position or stay away"
+    else:
+        action = "AVOID"
+        action_emoji = "🔴"
+        action_reason = "Weak technicals and/or fundamentals - look elsewhere"
+    
+    return {
+        # Trend analysis
+        "trend": trend,
+        "trend_emoji": trend_emoji,
+        "trend_score": trend_score,
+        "trend_reasons": trend_reasons[:5],  # Top 5 reasons
+        
+        # Volume analysis
+        "volume_signal": volume_signal,
+        "volume_emoji": volume_emoji,
+        "volume_ratio": round(volume_ratio, 2),
+        "volume_description": volume_description,
+        
+        # Price levels
+        "current_price": round(current_price, 3),
+        "support_levels": {
+            "support_1_20ma": round(support_1, 3),
+            "support_2_50ma": round(support_2, 3),
+            "support_3_200ma": round(support_3, 3),
+        },
+        "resistance_levels": {
+            "resistance_1": round(resistance_1, 3),
+            "resistance_2_52wk_high": round(resistance_2, 3),
+        },
+        
+        # Entry strategy
+        "suggested_entry": round(entry_better, 3) if entry_better else None,
+        "entry_now_ok": entry_now is not None,
+        "entry_strategy": entry_strategy,
+        "stop_loss": round(stop_loss, 3),
+        "stop_loss_pct": round(stop_loss_pct, 1),
+        "target_price": round(target_price, 3),
+        "target_upside_pct": round(target_upside, 1),
+        "target_source": target_source,
+        
+        # Action recommendation
+        "action": action,
+        "action_emoji": action_emoji,
+        "action_reason": action_reason,
+        
+        # Key metrics for quick reference
+        "week_return": round(week_return, 2),
+        "month_return": round(t.month_return, 2),
+        "rsi": round(t.rsi_val, 1) if t.rsi_val else None,
+        "macd_bullish": t.macd_val > t.macd_signal,
     }
 
 
@@ -924,6 +1181,71 @@ PATTERN RECOGNITION:
    - Support Holding: {t.score_support}/2
 """
 
+    # Add trading signals section
+    ts = analysis.summary.get('trading_signals', {})
+    if ts:
+        prompt += f"""
+═══════════════════════════════════════════════════════════════════════════════
+                   🎯 ACTIONABLE TRADING SIGNALS (AUTO-GENERATED)
+═══════════════════════════════════════════════════════════════════════════════
+
+This section provides pre-computed actionable signals based on the technical and fundamental data above.
+
+TREND DETERMINATION:
+┌─────────────────────────────────────────────────────────────────────────────┐
+│ {ts.get('trend_emoji', '')} CURRENT TREND: {ts.get('trend', 'N/A'):^48} │
+└─────────────────────────────────────────────────────────────────────────────┘
+   - Trend Score: {ts.get('trend_score', 'N/A')} (positive = bullish, negative = bearish)
+   - Key Reasons:
+"""
+        for reason in ts.get('trend_reasons', [])[:5]:
+            prompt += f"      • {reason}\n"
+
+        prompt += f"""
+VOLUME ANALYSIS:
+┌─────────────────────────────────────────────────────────────────────────────┐
+│ {ts.get('volume_emoji', '')} VOLUME SIGNAL: {ts.get('volume_signal', 'N/A'):^47} │
+└─────────────────────────────────────────────────────────────────────────────┘
+   - Volume Ratio: {ts.get('volume_ratio', 'N/A')}x average
+   - Interpretation: {ts.get('volume_description', 'N/A')}
+
+ACTION RECOMMENDATION:
+┌─────────────────────────────────────────────────────────────────────────────┐
+│ {ts.get('action_emoji', '')} ACTION: {ts.get('action', 'N/A'):^55} │
+└─────────────────────────────────────────────────────────────────────────────┘
+   - Reason: {ts.get('action_reason', 'N/A')}
+
+ENTRY & EXIT STRATEGY:
+┌────────────────────┬──────────────┬─────────────────────────────────────────┐
+│ Level              │ Price        │ Notes                                   │
+├────────────────────┼──────────────┼─────────────────────────────────────────┤
+│ 📍 Current Price   │ RM {ts.get('current_price', 0):>8.3f} │                                         │
+│ ✅ Suggested Entry │ RM {ts.get('suggested_entry', 0) if ts.get('suggested_entry') else 'N/A':>8} │ {ts.get('entry_strategy', '')[:40]:40} │
+│ 🛑 Stop Loss       │ RM {ts.get('stop_loss', 0):>8.3f} │ -{ts.get('stop_loss_pct', 0):.1f}% from current                        │
+│ 🎯 Target Price    │ RM {ts.get('target_price', 0):>8.3f} │ +{ts.get('target_upside_pct', 0):.1f}% upside ({ts.get('target_source', '')[:20]}) │
+└────────────────────┴──────────────┴─────────────────────────────────────────┘
+
+SUPPORT & RESISTANCE LEVELS:
+   Support Levels (potential buy zones):
+"""
+        support = ts.get('support_levels', {})
+        resistance = ts.get('resistance_levels', {})
+        prompt += f"""      - Support 1 (20MA):  RM {support.get('support_1_20ma', 0):.3f}
+      - Support 2 (50MA):  RM {support.get('support_2_50ma', 0):.3f}
+      - Support 3 (200MA): RM {support.get('support_3_200ma', 0):.3f}
+   
+   Resistance Levels (potential sell/take-profit zones):
+      - Resistance 1:      RM {resistance.get('resistance_1', 0):.3f}
+      - Resistance 2 (52wk High): RM {resistance.get('resistance_2_52wk_high', 0):.3f}
+
+KEY METRICS SNAPSHOT:
+   - Weekly Return:  {ts.get('week_return', 'N/A')}%
+   - Monthly Return: {ts.get('month_return', 'N/A')}%
+   - RSI: {ts.get('rsi', 'N/A')}
+   - MACD Bullish: {'YES ✓' if ts.get('macd_bullish') else 'NO ✗'}
+   - Entry Now OK: {'YES ✓' if ts.get('entry_now_ok') else 'NO - Wait for better entry'}
+"""
+
     # Flags
     if f.flags:
         prompt += """
@@ -1147,11 +1469,38 @@ def print_analysis(analysis: StockAnalysis) -> None:
     
     console.print(metrics)
     console.print()
+    
+    # Print trading signals (NEW)
+    ts = s.get('trading_signals', {})
+    if ts:
+        console.print()
+        console.print(Panel(
+            f"[bold]{ts.get('trend_emoji', '')} TREND: {ts.get('trend', 'N/A')}[/bold]\n"
+            f"[bold]{ts.get('volume_emoji', '')} VOLUME: {ts.get('volume_signal', 'N/A')}[/bold]\n"
+            f"[bold]{ts.get('action_emoji', '')} ACTION: {ts.get('action', 'N/A')}[/bold]\n\n"
+            f"{ts.get('action_reason', '')}",
+            title="🎯 Trading Signal",
+            border_style="cyan"
+        ))
+        
+        # Entry/Exit levels
+        levels = Table(title="📊 Key Price Levels", show_header=True)
+        levels.add_column("Level", style="cyan")
+        levels.add_column("Price", justify="right")
+        levels.add_column("Note")
+        
+        levels.add_row("Current Price", f"RM {ts.get('current_price', 0):.3f}", "-")
+        levels.add_row("Suggested Entry", f"RM {ts.get('suggested_entry', 0):.3f}" if ts.get('suggested_entry') else "N/A", ts.get('entry_strategy', ''))
+        levels.add_row("Stop Loss", f"RM {ts.get('stop_loss', 0):.3f}", f"-{ts.get('stop_loss_pct', 0):.1f}%")
+        levels.add_row("Target Price", f"RM {ts.get('target_price', 0):.3f}", f"+{ts.get('target_upside_pct', 0):.1f}% ({ts.get('target_source', '')})")
+        
+        console.print(levels)
 
 
-def save_analysis(analysis: StockAnalysis, output_dir: str | Path | None = None) -> dict[str, Path]:
+# Note: This function saves markdown. The save_analysis function below saves HTML and overrides this.
+def _save_analysis_markdown(analysis: StockAnalysis, output_dir: str | Path | None = None) -> dict[str, Path]:
     """
-    Save analysis outputs to files.
+    Save analysis outputs to files (Markdown version - not used).
     
     Returns dict with paths: {"report": path, "prompt": path, "json": path}
     """
@@ -1846,6 +2195,8 @@ def save_analysis(analysis: StockAnalysis, output_dir: str | Path | None = None)
         },
         "classification": analysis.classification,
         "recommendation": analysis.recommendation,
+        # Actionable trading signals (new)
+        "trading_signals": analysis.summary.get("trading_signals", {}),
     }
     with open(json_path, "w", encoding="utf-8") as json_file:
         json.dump(json_data, json_file, indent=2, default=str)
