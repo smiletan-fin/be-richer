@@ -2043,7 +2043,226 @@ def _generate_html_report(analysis: StockAnalysis) -> str:
                 <strong>1-Month:</strong> {_safe(t.month_return, '+.2f', '%')}
             </div>
         </div>
+'''
+
+    # ══════════════════════════════════════════════════════════════════════════
+    # VOLUME ANALYSIS SECTION (NEW)
+    # ══════════════════════════════════════════════════════════════════════════
+    ts = s.get('trading_signals', {})
+    
+    # Volume status and color
+    vol_ratio = t.volume_ratio or 0
+    if vol_ratio >= 1.5 and t.week_return and t.week_return > 0:
+        vol_status = "STRONG BUYING"
+        vol_color = "var(--green)"
+        vol_desc = "Heavy volume on price increase indicates strong accumulation by institutional buyers."
+        vol_interpret = "🟢 Bullish: Big players are actively buying. This is a positive sign of conviction."
+    elif vol_ratio >= 1.2 and t.week_return and t.week_return > 0:
+        vol_status = "BUYING PRESSURE"
+        vol_color = "var(--green)"
+        vol_desc = "Above-average volume supporting the uptrend."
+        vol_interpret = "🟢 Bullish: Buyers are in control. Volume confirms the price move."
+    elif vol_ratio >= 1.5 and t.week_return and t.week_return < 0:
+        vol_status = "STRONG SELLING"
+        vol_color = "var(--red)"
+        vol_desc = "Heavy volume on price decline indicates distribution by large holders."
+        vol_interpret = "🔴 Bearish: Big players are selling. Consider reducing exposure."
+    elif vol_ratio >= 1.2 and t.week_return and t.week_return < 0:
+        vol_status = "SELLING PRESSURE"
+        vol_color = "var(--red)"
+        vol_desc = "Above-average volume on declining price."
+        vol_interpret = "🔴 Bearish: Sellers are in control. Be cautious."
+    elif vol_ratio < 0.7:
+        vol_status = "LOW VOLUME"
+        vol_color = "var(--text-muted)"
+        vol_desc = "Below-average trading activity."
+        vol_interpret = "⚪ Neutral: Low conviction in current price action. Wait for volume confirmation."
+    else:
+        vol_status = "NORMAL VOLUME"
+        vol_color = "var(--yellow)"
+        vol_desc = "Average trading volume with no strong signal."
+        vol_interpret = "🟡 Neutral: No clear buying or selling pressure. Watch for breakout with volume."
+    
+    # Calculate estimated buy/sell based on price action and volume
+    # This is a simplified model - real buy/sell would need tick data
+    adv = t.adv_30d or 1000000
+    recent_vol = adv * vol_ratio if vol_ratio else adv
+    
+    # Estimate buy/sell split based on price movement
+    if t.week_return and t.week_return > 2:
+        buy_pct = 65
+    elif t.week_return and t.week_return > 0:
+        buy_pct = 55
+    elif t.week_return and t.week_return < -2:
+        buy_pct = 35
+    elif t.week_return and t.week_return < 0:
+        buy_pct = 45
+    else:
+        buy_pct = 50
+    
+    sell_pct = 100 - buy_pct
+    est_buy_vol = recent_vol * buy_pct / 100
+    est_sell_vol = recent_vol * sell_pct / 100
+    
+    html += f'''
+        <!-- Volume Analysis Section (NEW) -->
+        <div class="section">
+            <div class="section-title">📊 Volume Analysis</div>
+            
+            <!-- Volume Status Banner -->
+            <div style="background: var(--bg-tertiary); border-radius: 12px; padding: 20px; margin-bottom: 20px; border-left: 4px solid {vol_color};">
+                <div style="font-size: 1.5rem; font-weight: 700; color: {vol_color}; margin-bottom: 10px;">
+                    {ts.get('volume_emoji', '📊')} {vol_status}
+                </div>
+                <div style="color: var(--text-secondary); margin-bottom: 10px;">{vol_desc}</div>
+                <div style="font-weight: 600;">{vol_interpret}</div>
+            </div>
+            
+            <!-- Volume Metrics -->
+            <div class="metrics-grid" style="margin-bottom: 20px;">
+                <div class="metric-card">
+                    <div class="metric-label">Volume Ratio</div>
+                    <div class="metric-value" style="color: {vol_color}">{_safe(vol_ratio, '.2f')}x</div>
+                    <div class="metric-explain">vs 30-day average</div>
+                </div>
+                <div class="metric-card">
+                    <div class="metric-label">30-Day Avg Volume</div>
+                    <div class="metric-value">{adv:,.0f}</div>
+                    <div class="metric-explain">shares/day</div>
+                </div>
+                <div class="metric-card">
+                    <div class="metric-label">Recent Volume</div>
+                    <div class="metric-value">{recent_vol:,.0f}</div>
+                    <div class="metric-explain">latest trading volume</div>
+                </div>
+            </div>
+            
+            <!-- Estimated Buy/Sell Pressure Bar -->
+            <div style="background: var(--bg-tertiary); border-radius: 12px; padding: 20px;">
+                <div style="font-weight: 600; margin-bottom: 15px;">Estimated Buy/Sell Pressure</div>
+                <div style="display: flex; height: 30px; border-radius: 6px; overflow: hidden; margin-bottom: 10px;">
+                    <div style="width: {buy_pct}%; background: var(--green); display: flex; align-items: center; justify-content: center; font-weight: 600; color: #000;">
+                        {buy_pct}% BUY
+                    </div>
+                    <div style="width: {sell_pct}%; background: var(--red); display: flex; align-items: center; justify-content: center; font-weight: 600; color: #fff;">
+                        {sell_pct}% SELL
+                    </div>
+                </div>
+                <div style="display: flex; justify-content: space-between; color: var(--text-secondary); font-size: 0.85rem;">
+                    <span>Est. Buy Vol: ~{est_buy_vol:,.0f} shares</span>
+                    <span>Est. Sell Vol: ~{est_sell_vol:,.0f} shares</span>
+                </div>
+                <div style="margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--border); color: var(--text-muted); font-size: 0.8rem;">
+                    ⚠️ Note: Buy/sell estimates are based on price action and volume patterns. Actual buy/sell data requires real-time market depth.
+                </div>
+            </div>
+            
+            <!-- Volume Interpretation Guide -->
+            <div style="margin-top: 20px; padding: 15px; background: var(--bg-tertiary); border-radius: 10px;">
+                <div style="font-weight: 600; margin-bottom: 10px;">📖 How to Read Volume</div>
+                <ul style="color: var(--text-secondary); font-size: 0.9rem; line-height: 1.8; padding-left: 20px;">
+                    <li><strong style="color: var(--green);">Strong Buying (Vol ≥1.5x + Price ↑):</strong> Institutional accumulation - bullish signal</li>
+                    <li><strong style="color: var(--green);">Buying Pressure (Vol ≥1.2x + Price ↑):</strong> Buyers in control - positive momentum</li>
+                    <li><strong style="color: var(--red);">Strong Selling (Vol ≥1.5x + Price ↓):</strong> Distribution phase - bearish signal</li>
+                    <li><strong style="color: var(--red);">Selling Pressure (Vol ≥1.2x + Price ↓):</strong> Sellers in control - negative momentum</li>
+                    <li><strong style="color: var(--text-muted);">Low Volume (Vol &lt;0.7x):</strong> Lack of conviction - wait for confirmation</li>
+                </ul>
+            </div>
+        </div>
+'''
+
+    # ══════════════════════════════════════════════════════════════════════════
+    # TRADING SIGNALS SECTION (NEW)
+    # ══════════════════════════════════════════════════════════════════════════
+    if ts:
+        action_color = "var(--green)" if "BUY" in ts.get('action', '') else "var(--red)" if "SELL" in ts.get('action', '') or "AVOID" in ts.get('action', '') else "var(--yellow)"
+        trend_color = "var(--green)" if "UPTREND" in ts.get('trend', '') else "var(--red)" if "DOWNTREND" in ts.get('trend', '') else "var(--yellow)"
         
+        support = ts.get('support_levels', {})
+        resistance = ts.get('resistance_levels', {})
+        
+        html += f'''
+        <!-- Trading Signals Section (NEW) -->
+        <div class="section" style="border: 2px solid {action_color};">
+            <div class="section-title">🎯 Actionable Trading Signal</div>
+            
+            <!-- Action Banner -->
+            <div style="background: {action_color}20; border-radius: 12px; padding: 25px; margin-bottom: 20px; text-align: center;">
+                <div style="font-size: 2rem; font-weight: 700; color: {action_color}; margin-bottom: 10px;">
+                    {ts.get('action_emoji', '')} {ts.get('action', 'N/A')}
+                </div>
+                <div style="color: var(--text-primary); font-size: 1.1rem;">{ts.get('action_reason', '')}</div>
+            </div>
+            
+            <!-- Signal Cards -->
+            <div style="display: grid; grid-template-columns: repeat(2, 1fr); gap: 15px; margin-bottom: 20px;">
+                <div style="background: var(--bg-tertiary); border-radius: 10px; padding: 15px; text-align: center;">
+                    <div style="color: var(--text-muted); font-size: 0.85rem;">Trend</div>
+                    <div style="font-size: 1.2rem; font-weight: 700; color: {trend_color};">{ts.get('trend_emoji', '')} {ts.get('trend', 'N/A')}</div>
+                </div>
+                <div style="background: var(--bg-tertiary); border-radius: 10px; padding: 15px; text-align: center;">
+                    <div style="color: var(--text-muted); font-size: 0.85rem;">Volume Signal</div>
+                    <div style="font-size: 1.2rem; font-weight: 700; color: {vol_color};">{ts.get('volume_emoji', '')} {ts.get('volume_signal', 'N/A')}</div>
+                </div>
+            </div>
+            
+            <!-- Entry/Exit Strategy Table -->
+            <div style="background: var(--bg-tertiary); border-radius: 12px; padding: 20px; margin-bottom: 20px;">
+                <div style="font-weight: 600; margin-bottom: 15px;">💰 Entry & Exit Strategy</div>
+                <table style="width: 100%; border-collapse: collapse;">
+                    <tr style="border-bottom: 1px solid var(--border);">
+                        <td style="padding: 12px; color: var(--text-muted);">📍 Current Price</td>
+                        <td style="padding: 12px; font-weight: 600;">RM {_safe(ts.get('current_price'), '.3f')}</td>
+                        <td style="padding: 12px; color: var(--text-secondary);">-</td>
+                    </tr>
+                    <tr style="border-bottom: 1px solid var(--border);">
+                        <td style="padding: 12px; color: var(--green);">✅ Suggested Entry</td>
+                        <td style="padding: 12px; font-weight: 600; color: var(--green);">RM {_safe(ts.get('suggested_entry'), '.3f')}</td>
+                        <td style="padding: 12px; color: var(--text-secondary); font-size: 0.9rem;">{ts.get('entry_strategy', '')[:50]}</td>
+                    </tr>
+                    <tr style="border-bottom: 1px solid var(--border);">
+                        <td style="padding: 12px; color: var(--red);">🛑 Stop Loss</td>
+                        <td style="padding: 12px; font-weight: 600; color: var(--red);">RM {_safe(ts.get('stop_loss'), '.3f')}</td>
+                        <td style="padding: 12px; color: var(--text-secondary);">-{_safe(ts.get('stop_loss_pct'), '.1f')}% from current</td>
+                    </tr>
+                    <tr>
+                        <td style="padding: 12px; color: var(--blue);">🎯 Target Price</td>
+                        <td style="padding: 12px; font-weight: 600; color: var(--blue);">RM {_safe(ts.get('target_price'), '.3f')}</td>
+                        <td style="padding: 12px; color: var(--text-secondary);">+{_safe(ts.get('target_upside_pct'), '.1f')}% upside ({ts.get('target_source', '')})</td>
+                    </tr>
+                </table>
+            </div>
+            
+            <!-- Support/Resistance Levels -->
+            <div style="display: grid; grid-template-columns: repeat(2, 1fr); gap: 15px;">
+                <div style="background: var(--bg-tertiary); border-radius: 10px; padding: 15px;">
+                    <div style="color: var(--green); font-weight: 600; margin-bottom: 10px;">📉 Support Levels (Buy Zones)</div>
+                    <div style="font-size: 0.9rem; line-height: 2;">
+                        <div>Support 1 (20MA): <strong>RM {_safe(support.get('support_1_20ma'), '.3f')}</strong></div>
+                        <div>Support 2 (50MA): <strong>RM {_safe(support.get('support_2_50ma'), '.3f')}</strong></div>
+                        <div>Support 3 (200MA): <strong>RM {_safe(support.get('support_3_200ma'), '.3f')}</strong></div>
+                    </div>
+                </div>
+                <div style="background: var(--bg-tertiary); border-radius: 10px; padding: 15px;">
+                    <div style="color: var(--red); font-weight: 600; margin-bottom: 10px;">📈 Resistance Levels (Sell Zones)</div>
+                    <div style="font-size: 0.9rem; line-height: 2;">
+                        <div>Resistance 1: <strong>RM {_safe(resistance.get('resistance_1'), '.3f')}</strong></div>
+                        <div>52-Week High: <strong>RM {_safe(resistance.get('resistance_2_52wk_high'), '.3f')}</strong></div>
+                    </div>
+                </div>
+            </div>
+            
+            <!-- Quick Decision Guide -->
+            <div style="margin-top: 20px; padding: 15px; background: linear-gradient(135deg, var(--bg-tertiary), #1a2744); border-radius: 10px; border: 1px solid var(--border);">
+                <div style="font-weight: 600; margin-bottom: 10px;">📋 Quick Decision Guide</div>
+                <div style="color: var(--text-secondary); font-size: 0.9rem; line-height: 1.8;">
+                    {'✅ <strong style="color: var(--green);">Good time to buy</strong> - Trend is up, volume supports, entry is favorable' if ts.get('entry_now_ok') and 'BUY' in ts.get('action', '') else '🟡 <strong style="color: var(--yellow);">Wait for better entry</strong> - Consider buying at support levels or wait for trend confirmation' if 'WAIT' in ts.get('action', '') or 'HOLD' in ts.get('action', '') else '🔴 <strong style="color: var(--red);">Not recommended to buy now</strong> - Trend is weak or selling pressure detected'}
+                </div>
+            </div>
+        </div>
+'''
+
+    html += '''
         <!-- Strengths & Weaknesses -->
         <div class="section">
             <div class="section-title">⚖️ Strengths & Concerns</div>
