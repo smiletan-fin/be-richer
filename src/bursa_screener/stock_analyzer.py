@@ -490,8 +490,8 @@ def _generate_trading_signals(analysis: StockAnalysis) -> dict:
     stop_loss_pct = ((current_price - stop_loss) / current_price) * 100
     
     # Target price (based on fundamentals and technicals)
-    if f.analyst_target and f.analyst_target > current_price:
-        target_price = f.analyst_target
+    if f.analyst_target_mean and f.analyst_target_mean > current_price:
+        target_price = f.analyst_target_mean
         target_source = "analyst consensus"
     else:
         # Use risk/reward ratio of 2:1
