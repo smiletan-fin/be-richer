@@ -424,43 +424,97 @@ jobs:
     if: always() && ((github.event_name == 'workflow_dispatch' && inputs.sector == 'all-sectors') || github.event_name == 'schedule')
     
     steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+          pip install -e .
+
       - name: Download all artifacts
         uses: actions/download-artifact@v4
         with:
           path: all-reports
 
+      - name: Generate Index Page
+        run: |
+          # Create output directory
+          mkdir -p combined-report
+          
+          # Copy all sector reports to combined directory
+          for dir in all-reports/*/; do
+            if [ -d "$dir" ]; then
+              sector=$(basename "$dir")
+              mkdir -p "combined-report/$sector"
+              cp -r "$dir"* "combined-report/$sector/" 2>/dev/null || true
+            fi
+          done
+          
+          # Generate index.html
+          python -c "
+          from src.bursa_screener.index_generator import generate_sector_index
+          index_path = generate_sector_index('combined-report', 'combined-report')
+          print(f'Generated: {index_path}')
+          "
+          
+          # Show generated files
+          echo "=== Generated Files ==="
+          find combined-report -type f | head -50
+
       - name: Create Summary
         run: |
           echo "# 📊 All Sectors Screening Complete" >> $GITHUB_STEP_SUMMARY
           echo "" >> $GITHUB_STEP_SUMMARY
-          echo "| Sector | Status |" >> $GITHUB_STEP_SUMMARY
-          echo "|--------|--------|" >> $GITHUB_STEP_SUMMARY
+          echo "**Date:** $(date '+%Y-%m-%d %H:%M UTC')" >> $GITHUB_STEP_SUMMARY
+          echo "**Run:** #${{ github.run_number }}" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "## 📁 Reports Generated" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "| Sector | Status | Stocks |" >> $GITHUB_STEP_SUMMARY
+          echo "|--------|--------|--------|" >> $GITHUB_STEP_SUMMARY
           
           for dir in all-reports/*/; do
             if [ -d "$dir" ]; then
               sector=$(basename "$dir" | sed 's/-report//')
               if [ "$(ls -A $dir 2>/dev/null)" ]; then
-                echo "| $sector | ✅ Complete |" >> $GITHUB_STEP_SUMMARY
+                # Count CSV lines (stocks)
+                csv_file=$(find "$dir" -name "*.csv" | head -1)
+                if [ -f "$csv_file" ]; then
+                  count=$(($(wc -l < "$csv_file") - 1))
+                  echo "| $sector | ✅ Complete | $count |" >> $GITHUB_STEP_SUMMARY
+                else
+                  echo "| $sector | ✅ Complete | - |" >> $GITHUB_STEP_SUMMARY
+                fi
               else
-                echo "| $sector | ❌ Failed (no files) |" >> $GITHUB_STEP_SUMMARY
+                echo "| $sector | ❌ Failed | 0 |" >> $GITHUB_STEP_SUMMARY
               fi
             fi
           done
           
           echo "" >> $GITHUB_STEP_SUMMARY
-          echo "📥 Download individual sector reports from **Artifacts** section" >> $GITHUB_STEP_SUMMARY
-          
-          # Debug: Show what was downloaded
+          echo "## 🎯 How to Use" >> $GITHUB_STEP_SUMMARY
           echo "" >> $GITHUB_STEP_SUMMARY
-          echo "### Debug: Downloaded Files" >> $GITHUB_STEP_SUMMARY
-          echo '```' >> $GITHUB_STEP_SUMMARY
-          find all-reports -type f 2>/dev/null || echo "No files found"
-          echo '```' >> $GITHUB_STEP_SUMMARY
+          echo "1. **Download** the \`all-sectors-combined\` artifact below" >> $GITHUB_STEP_SUMMARY
+          echo "2. **Extract** the zip file" >> $GITHUB_STEP_SUMMARY
+          echo "3. **Open \`index.html\`** in your browser" >> $GITHUB_STEP_SUMMARY
+          echo "4. **Browse** the summary table or click on sectors for details" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "### 📋 Index Features" >> $GITHUB_STEP_SUMMARY
+          echo "- 🏆 **Top Picks** - Best stocks across all sectors" >> $GITHUB_STEP_SUMMARY
+          echo "- 📋 **All Stocks** - Searchable table with KPIs" >> $GITHUB_STEP_SUMMARY
+          echo "- 📁 **By Sector** - Click to view detailed sector reports" >> $GITHUB_STEP_SUMMARY
 
       - name: Upload combined reports
         uses: actions/upload-artifact@v4
         with:
-          name: all-sectors-reports-${{ github.run_number }}
-          path: all-reports/
+          name: all-sectors-combined-${{ github.run_number }}
+          path: combined-report/
           if-no-files-found: warn
           retention-days: 30
