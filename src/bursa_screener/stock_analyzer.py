@@ -2262,7 +2262,11 @@ def _generate_html_report(analysis: StockAnalysis) -> str:
         </div>
 '''
 
-    html += '''
+    # Build strengths and weaknesses HTML
+    strengths_html = ''.join(f'<li>{item}</li>' for item in s['strengths']) if s['strengths'] else '<li style="color: var(--text-muted);">No major strengths identified</li>'
+    weaknesses_html = ''.join(f'<li>{item}</li>' for item in s['weaknesses']) if s['weaknesses'] else '<li style="color: var(--text-muted);">No major concerns identified</li>'
+    
+    html += f'''
         <!-- Strengths & Weaknesses -->
         <div class="section">
             <div class="section-title">⚖️ Strengths & Concerns</div>
@@ -2270,13 +2274,13 @@ def _generate_html_report(analysis: StockAnalysis) -> str:
                 <div class="swot-box">
                     <div class="swot-title" style="color: var(--green);">✅ Strengths</div>
                     <ul class="swot-list">
-                        {''.join(f'<li>{s}</li>' for s in s['strengths']) if s['strengths'] else '<li style="color: var(--text-muted);">No major strengths identified</li>'}
+                        {strengths_html}
                     </ul>
                 </div>
                 <div class="swot-box">
                     <div class="swot-title" style="color: var(--red);">⚠️ Concerns</div>
                     <ul class="swot-list">
-                        {''.join(f'<li>{w}</li>' for w in s['weaknesses']) if s['weaknesses'] else '<li style="color: var(--text-muted);">No major concerns identified</li>'}
+                        {weaknesses_html}
                     </ul>
                 </div>
             </div>
